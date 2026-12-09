@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>电池 DPP 管理后台</title>
+<style>
+  :root { --ink:#111827; --muted:#6b7280; --line:#e5e7eb; --brand:#0b5cff; --bg:#f3f4f6; --card:#fff; --ok:#128b4a; --err:#d92d20; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; line-height:1.5; }
+  .top { position:sticky; top:0; background:var(--card); border-bottom:1px solid var(--line); z-index:5; }
+  .top-in { max-width:1000px; margin:0 auto; padding:14px 16px; display:flex; align-items:center; gap:12px; }
+  .top h1 { font-size:17px; margin:0; }
+  .top .sub { color:var(--muted); font-size:12px; }
+  .spacer { flex:1; }
+  button { background:var(--brand); color:#fff; border:none; border-radius:8px; padding:9px 14px; font-size:14px; cursor:pointer; font-weight:600; }
+  button.ghost { background:#fff; color:var(--ink); border:1px solid var(--line); font-weight:500; }
+  button.danger { background:#fff; color:var(--err); border:1px solid #f3b7b2; }
+  button.sm { padding:5px 10px; font-size:13px; }
+  button:hover { opacity:.9; }
+  .wrap { max-width:1000px; margin:0 auto; padding:20px 16px 60px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px; margin-bottom:16px; }
+  table { width:100%; border-collapse:collapse; }
+  th, td { text-align:left; padding:10px 8px; border-bottom:1px solid var(--line); vertical-align:middle; font-size:13px; }
+  th { color:var(--muted); font-weight:600; }
+  .mono { font-family:"SFMono-Regular",Consolas,monospace; letter-spacing:.5px; }
+  .qr { width:44px; height:44px; display:block; background:#fff; border:1px solid var(--line); border-radius:4px; }
+  .empty { color:var(--muted); text-align:center; padding:28px 0; }
+  fieldset { border:1px solid var(--line); border-radius:10px; margin:0 0 16px; padding:14px 16px; }
+  legend { font-size:13px; font-weight:700; color:var(--brand); padding:0 6px; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  label { display:block; font-size:12px; color:var(--muted); margin-bottom:4px; }
+  input, select, textarea { width:100%; padding:8px 10px; border:1px solid var(--line); border-radius:8px; font-size:14px; background:#fff; color:var(--ink); font-family:inherit; }
+  textarea { font-family:"SFMono-Regular",Consolas,monospace; font-size:12px; min-height:80px; resize:vertical; }
+  input:focus, select:focus, textarea:focus { outline:2px solid var(--brand); outline-offset:1px; }
+  .field { margin-bottom:4px; }
+  .field.full { grid-column:1 / -1; }
+  .actions { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .hint { color:var(--muted); font-size:12px; }
+  .qrinfo { display:flex; gap:16px; align-items:center; flex-wrap:wrap; margin-top:6px; }
+  .qrinfo img { width:140px; height:140px; border:1px solid var(--line); border-radius:10px; background:#fff; }
+  .linkbox { font-size:12px; word-break:break-all; color:var(--muted); max-width:420px; }
+  .toast { position:fixed; left:50%; bottom:30px; transform:translateX(-50%) translateY(20px); background:#111827; color:#fff; padding:10px 16px; border-radius:8px; font-size:13px; opacity:0; pointer-events:none; transition:all .25s; z-index:9; }
+  .toast.show { opacity:1; transform:translateX(-50%) translateY(0); }
+  @media (max-width:640px){ .grid { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<div class="top">
+  <div class="top-in">
+    <h1>欧盟电池 DPP 管理后台</h1>
+    <span class="sub">Battery Digital Product Passport</span>
+    <span class="spacer"></span>
+    <button id="btnNew">＋ 新增电池</button>
+  </div>
+</div>
+
+<div class="wrap">
+  <div id="listView" class="card">
+    <table>
+      <thead><tr><th>GTIN</th><th>产品名称</th><th>类别</th><th>二维码</th><th>公开档案</th><th style="width:190px">操作</th></tr></thead>
+      <tbody id="tbody"></tbody>
+    </table>
+    <div class="empty" id="empty" style="display:none">暂无档案，点击右上角「新增电池」开始。</div>
+  </div>
+
+  <div id="formView" style="display:none">
+    <div class="card">
+      <div class="actions" style="margin-bottom:14px">
+        <button id="btnBack" class="ghost">← 返回列表</button>
+        <button id="btnSave">保存</button>
+        <span id="saveHint" class="hint"></span>
+      </div>
+      <form id="form" onsubmit="return false"></form>
+    </div>
+    <div class="card" id="qrCard" style="display:none">
+      <strong style="font-size:14px">二维码与公开链接</strong>
+      <div class="qrinfo">
+        <img id="qrImg" alt="二维码">
+        <div>
+          <div class="linkbox" id="qrLink"></div>
+          <div class="actions" style="margin-top:10px">
+            <button id="btnCopyLink" class="ghost sm">复制公开链接</button>
+            <a id="btnDownload" class="ghost sm" style="display:inline-block;padding:5px 10px;font-size:13px;color:var(--ink);border:1px solid var(--line);border-radius:8px;text-decoration:none" download>下载二维码 PNG</a>
+            <button id="btnOpen" class="ghost sm">打开档案预览</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+/* ===== 表单字段配置 ===== */
+var FORM = [
+  { title:'产品标识 Identification', fields:[
+    ['identification.productName','产品名称 / Product name','text'],
+    ['gtin','GTIN（14位）','gtin'],
+    ['identification.industry','行业 / Industry','text'],
+    ['identification.batteryCategory','电池类别 / Battery category','text'],
+    ['identification.rechargeable','可充电 / Rechargeable','bool'],
+    ['identification.capacityKWh','容量 (kWh)','number'],
+    ['identification.model','型号 / Model','text'],
+    ['identification.serialNumber','序列号 / Serial number','text'],
+    ['identification.manufactureDate','生产日期 / Manufacture date','date']
+  ]},
+  { title:'制造商与进口商 Manufacturer & Importer', fields:[
+    ['manufacturer.name','制造商名称','text'],
+    ['manufacturer.registrationNo','制造商注册号','text'],
+    ['manufacturer.address','制造商地址','text'],
+    ['manufacturer.country','制造商国家代码（如 CN）','text'],
+    ['importer.name','进口商名称','text'],
+    ['importer.address','进口商地址','text'],
+    ['importer.country','进口商国家代码（如 DE）','text']
+  ]},
+  { title:'产品规格 Specifications', fields:[
+    ['specifications.chemistry','化学体系 / Chemistry','text'],
+    ['specifications.nominalVoltageV','标称电压 (V)','number'],
+    ['specifications.nominalCapacityAh','标称容量 (Ah)','number'],
+    ['specifications.energyWh','能量 (Wh)','number'],
+    ['specifications.weightG','重量 (g)','number'],
+    ['specifications.cycleLife','循环寿命 / Cycle life','text'],
+    ['specifications.dimensions','尺寸 / Dimensions','text']
+  ]},
+  { title:'碳足迹 Carbon Footprint', fields:[
+    ['carbonFootprint.declarationValue','声明值','number'],
+    ['carbonFootprint.unit','单位（默认 kg CO2-eq / kWh）','text'],
+    ['carbonFootprint.lifecycleStages','生命周期阶段','text']
+  ]},
+  { title:'回收含量 Recycled Content (%)', fields:[
+    ['recycledContent.cobaltPct','钴 Cobalt','number'],
+    ['recycledContent.lithiumPct','锂 Lithium','number'],
+    ['recycledContent.nickelPct','镍 Nickel','number'],
+    ['recycledContent.leadPct','铅 Lead','number']
+  ]},
+  { title:'电池数据 Battery Data', fields:[
+    ['batteryData.performance','性能 / Performance','text'],
+    ['batteryData.durability','耐久 / Durability','text'],
+    ['batteryData.expectedLifetime','预期寿命','text']
+  ]},
+  { title:'报废处理 End of Life', fields:[
+    ['endOfLife.collection','回收渠道 / Collection','text'],
+    ['endOfLife.recyclingRate','回收率 / Recycling rate','text'],
+    ['endOfLife.instructions','处理指引 / Instructions','text']
+  ]},
+  { title:'合规声明 Declarations', fields:[
+    ['declarations.conformity','符合性（如 EU 2023/1542）','text'],
+    ['declarations.dpp','DPP 声明（如 ESPR 2024/1781）','text']
+  ]},
+  { title:'列表类字段（JSON 数组，逗号分隔对象）', fields:[
+    ['materialComposition','材料组成 [{"material":"锂","weightG":1800,"pct":1}]','json'],
+    ['svhc','关注物质 [{"substance":"铅","casNo":"7439-92-1","concentration":"<0.1%","location":"焊点"}]','json'],
+    ['files','文件链接 [{"name":"测试报告","url":"https://..."}]','json'],
+    ['gallery','图库链接（字符串数组 ["https://..."]）','json']
+  ]}
+];
+
+function getPath(o, p){ return p.split('.').reduce(function(a,k){ return a==null?undefined:a[k]; }, o); }
+function setPath(o, p, v){
+  var ks = p.split('.');
+  var cur = o;
+  for (var i=0;i<ks.length-1;i++){
+    if (cur[ks[i]]==null || typeof cur[ks[i]]!=='object') cur[ks[i]] = {};
+    cur = cur[ks[i]];
+  }
+  cur[ks[ks.length-1]] = v;
+}
+
+/* ===== GTIN-14 生成 ===== */
+function checkDigit(d13){
+  var sum=0;
+  for (var i=0;i<13;i++){ var pos=13-i; var w=(pos%2===1)?3:1; sum += parseInt(d13[i],10)*w; }
+  return (10-(sum%10))%10;
+}
+function genGtin(){
+  var d = '0';
+  while (d.length<13) d += Math.floor(Math.random()*10);
+  return d + checkDigit(d);
+}
+
+/* ===== 视图 ===== */
+var listView = document.getElementById('listView');
+var formView = document.getElementById('formView');
+var editingId = null;
+
+function show(view){
+  listView.style.display = view==='list' ? 'block' : 'none';
+  formView.style.display = view==='form' ? 'block' : 'none';
+}
+
+function toast(msg){
+  var el=document.getElementById('toast');
+  el.textContent=msg; el.classList.add('show');
+  clearTimeout(toast._t); toast._t=setTimeout(function(){ el.classList.remove('show'); },1600);
+}
+
+async function api(method, path, body){
+  var opt={ method:method, headers:{} };
+  if (body!==undefined){ opt.headers['Content-Type']='application/json'; opt.body=JSON.stringify(body); }
+  var r = await fetch(path, opt);
+  var data = await r.json().catch(function(){ return {}; });
+  if (!r.ok) throw new Error(data.error || ('HTTP '+r.status));
+  return data;
+}
+
+/* ===== 列表 ===== */
+async function loadList(){
+  var data = await api('GET','/api/batteries');
+  var tbody=document.getElementById('tbody');
+  var empty=document.getElementById('empty');
+  tbody.innerHTML='';
+  if (!data.batteries.length){ empty.style.display='block'; return; }
+  empty.style.display='none';
+  data.batteries.forEach(function(b){
+    var tr=document.createElement('tr');
+    tr.innerHTML =
+      '<td class="mono">'+esc(b.gtin||'—')+'</td>'+
+      '<td>'+esc(getPath(b,'identification.productName')||'—')+'</td>'+
+      '<td>'+esc(getPath(b,'identification.batteryCategory')||'—')+'</td>'+
+      '<td><img class="qr" src="'+b.qrPng+'" alt="QR"></td>'+
+      '<td><a href="'+b.publicUrl+'" target="_blank" rel="noopener" style="color:var(--brand);word-break:break-all;font-size:12px">'+b.publicUrl+'</a></td>'+
+      '<td><div class="actions">'+
+        '<button class="sm" data-act="edit" data-id="'+b.id+'">编辑</button>'+
+        '<button class="ghost sm" data-act="copy" data-url="'+esc(b.publicUrl)+'">复制链接</button>'+
+        '<button class="danger sm" data-act="del" data-id="'+b.id+'">删除</button>'+
+      '</div></td>';
+    tbody.appendChild(tr);
+  });
+}
+
+document.getElementById('tbody').addEventListener('click', function(e){
+  var btn=e.target.closest('button'); if(!btn) return;
+  var act=btn.getAttribute('data-act');
+  if (act==='edit') openForm(btn.getAttribute('data-id'));
+  if (act==='copy') copyText(btn.getAttribute('data-url'));
+  if (act==='del' && confirm('确认删除该档案？此操作不可撤销。')){ del(btn.getAttribute('data-id')); }
+});
+
+async function del(id){
+  await api('DELETE','/api/batteries/'+id);
+  toast('已删除'); loadList();
+}
+
+/* ===== 表单 ===== */
+function buildForm(){
+  var form=document.getElementById('form');
+  form.innerHTML='';
+  FORM.forEach(function(sec){
+    var fs=document.createElement('fieldset');
+    var lg=document.createElement('legend');
+    lg.textContent=sec.title; fs.appendChild(lg);
+    var grid=document.createElement('div'); grid.className='grid';
+    sec.fields.forEach(function(f){
+      var wrap=document.createElement('div'); wrap.className='field';
+      if (f[2]==='json') wrap.classList.add('full');
+      var label=document.createElement('label'); label.textContent=f[1];
+      var el;
+      if (f[2]==='json'){ el=document.createElement('textarea'); }
+      else if (f[2]==='bool'){ el=document.createElement('select'); el.innerHTML='<option value="">未填</option><option value="true">是 Yes</option><option value="false">否 No</option>'; }
+      else { el=document.createElement('input'); el.type = f[2]==='number'?'number':(f[2]==='date'?'date':'text'); }
+      el.setAttribute('data-path', f[0]);
+      el.setAttribute('data-type', f[2]);
+      wrap.appendChild(label); wrap.appendChild(el);
+      if (f[2]==='gtin'){
+        var row=document.createElement('div'); row.className='actions'; row.style.marginTop='6px';
+        var g=document.createElement('button'); g.type='button'; g.className='ghost sm'; g.textContent='随机生成合法 GTIN-14';
+        g.onclick=function(){ el.value=genGtin(); };
+        row.appendChild(g); wrap.appendChild(row);
+      }
+      grid.appendChild(wrap);
+    });
+    fs.appendChild(grid); form.appendChild(fs);
+  });
+}
+
+function fillForm(b){
+  document.querySelectorAll('#form [data-path]').forEach(function(el){
+    var v=getPath(b, el.getAttribute('data-path'));
+    if (el.getAttribute('data-type')==='json'){
+      el.value = (v==null||v==='') ? '' : JSON.stringify(v);
+    } else if (el.getAttribute('data-type')==='bool'){
+      el.value = (v===true||v==='true') ? 'true' : (v===false||v==='false' ? 'false' : '');
+    } else {
+      el.value = (v==null?'':v);
+    }
+  });
+}
+
+function readForm(){
+  var out={};
+  document.querySelectorAll('#form [data-path]').forEach(function(el){
+    var p=el.getAttribute('data-path'), t=el.getAttribute('data-type'), v=el.value;
+    if (v==='') { setPath(out,p, (t==='json'?[]:null)); return; }
+    if (t==='number'){ var n=parseFloat(v); setPath(out,p, isNaN(n)?null:n); }
+    else if (t==='bool'){ setPath(out,p, v==='true'); }
+    else if (t==='json'){ try{ setPath(out,p, JSON.parse(v)); }catch(e){ throw new Error(p+' 不是合法 JSON：'+e.message); } }
+    else setPath(out,p,v);
+  });
+  return out;
+}
+
+async function openForm(id){
+  editingId = id;
+  buildForm();
+  document.getElementById('saveHint').textContent='';
+  document.getElementById('qrCard').style.display='none';
+  if (id){
+    var b=await api('GET','/api/batteries/'+id);
+    fillForm(b);
+    renderQr(b);
+  }
+  show('form');
+  window.scrollTo(0,0);
+}
+
+function renderQr(b){
+  if (!b || !b.publicUrl) return;
+  document.getElementById('qrCard').style.display='block';
+  document.getElementById('qrImg').src = b.qrPng;
+  document.getElementById('qrLink').textContent = b.publicUrl;
+  document.getElementById('btnDownload').href = b.qrPng;
+  document.getElementById('btnDownload').setAttribute('download', (b.gtin||'qrcode')+'.png');
+  document.getElementById('btnOpen').onclick = function(){ window.open(b.publicUrl,'_blank'); };
+  document.getElementById('btnCopyLink').onclick = function(){ copyText(b.publicUrl); };
+}
+
+async function save(){
+  try {
+    var payload = readForm();
+    var b;
+    if (editingId){ b = await api('PUT','/api/batteries/'+editingId, payload); }
+    else { b = await api('POST','/api/batteries', payload); editingId=b.id; }
+    renderQr(b);
+    document.getElementById('saveHint').textContent='已保存 · '+new Date().toLocaleTimeString();
+    toast('已保存');
+  } catch(e){
+    alert(e.message || '保存失败');
+  }
+}
+
+/* ===== 工具 ===== */
+function esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function copyText(t){
+  if (navigator.clipboard && navigator.clipboard.writeText){ navigator.clipboard.writeText(t).then(function(){ toast('已复制'); }); }
+  else {
+    var ta=document.createElement('textarea'); ta.value=t; document.body.appendChild(ta); ta.select();
+    try{ document.execCommand('copy'); toast('已复制'); }catch(e){}
+    document.body.removeChild(ta);
+  }
+}
+
+/* ===== 初始化 ===== */
+document.getElementById('btnNew').onclick = function(){ openForm(null); };
+document.getElementById('btnBack').onclick = function(){ show('list'); };
+document.getElementById('btnSave').onclick = save;
+show('list');
+loadList();
+</script>
+</body>
+</html>

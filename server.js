@@ -1,0 +1,410 @@
+'use strict';
+
+/**
+ * 欧盟电池数字产品护照 (Battery DPP) 系统 —— 单文件后端
+ * 零框架依赖（Node 内置 http），仅依赖 qrcode 生成二维码。
+ * 运行：npm install && npm start   （或：npm install && node server.js）
+ */
+
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const QRCode = require('qrcode');
+const { LANGUAGES, detectLang, t } = require('./i18n');
+
+const PORT = Number(process.env.PORT || 3000);
+const HOST = process.env.HOST || '0.0.0.0';
+const DATA_DIR = path.join(__dirname, 'data');
+const DB_FILE = path.join(DATA_DIR, 'db.json');
+
+/* ============================ 数据存储 ============================ */
+let db = { batteries: [] };
+
+function loadDb() {
+  try {
+    if (fs.existsSync(DB_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
+      db.batteries = Array.isArray(parsed.batteries) ? parsed.batteries : [];
+    }
+  } catch (e) {
+    console.error('[db] 加载失败，使用空库：', e.message);
+    db.batteries = [];
+  }
+}
+
+function saveDb() {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.writeFileSync(DB_FILE, JSON.stringify({ batteries: db.batteries }, null, 2), 'utf8');
+}
+
+function findBattery(id) {
+  return db.batteries.find((b) => b.id === id);
+}
+
+loadDb();
+
+/* ============================ 通用工具 ============================ */
+function send(res, code, body, headers) {
+  const extra = headers || {};
+  if (typeof body === 'string') {
+    res.writeHead(code, Object.assign({ 'Content-Type': 'text/html; charset=utf-8', 'Content-Length': Buffer.byteLength(body) }, extra));
+    res.end(body);
+  } else {
+    const text = JSON.stringify(body, null, 2);
+    res.writeHead(code, Object.assign({ 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(text) }, extra));
+    res.end(text);
+  }
+}
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let data = '';
+    req.on('data', (c) => {
+      data += c;
+      if (data.length > 5 * 1024 * 1024) {
+        reject(new Error('body too large'));
+        req.destroy();
+      }
+    });
+    req.on('end', () => resolve(data));
+    req.on('error', reject);
+  });
+}
+
+function esc(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function safeJson(obj) {
+  return JSON.stringify(obj).replace(/</g, '\\u003c');
+}
+
+function newId() {
+  return 'b' + crypto.randomBytes(5).toString('hex');
+}
+
+function baseUrl(req) {
+  const host = req.headers.host || ('localhost:' + PORT);
+  const proto = req.headers['x-forwarded-proto'] || (req.socket.encrypted ? 'https' : 'http');
+  return proto + '://' + host;
+}
+
+function publicUrl(req, id) {
+  return baseUrl(req) + '/p/' + id;
+}
+
+function withMeta(req, b) {
+  return Object.assign({}, b, {
+    publicUrl: publicUrl(req, b.id),
+    qrPng: '/api/batteries/' + b.id + '/qr.png',
+    qrSvg: '/api/batteries/' + b.id + '/qr.svg'
+  });
+}
+
+/* ============================ DPP 档案页（服务端渲染） ============================ */
+function kv(label, value) {
+  if (value == null || value === '') return '';
+  return '<div class="row"><span class="k">' + esc(label) + '</span><span class="v">' + esc(value) + '</span></div>';
+}
+
+function section(title, inner) {
+  if (!inner) return '';
+  return '<section><h2>' + esc(title) + '</h2>' + inner + '</section>';
+}
+
+function renderDpp(b, req, lang) {
+  const T = (k) => t(lang, k);
+
+  const id = b.identification || {};
+  const mfr = b.manufacturer || {};
+  const imp = b.importer || {};
+  const spec = b.specifications || {};
+  const cf = b.carbonFootprint || {};
+  const rc = b.recycledContent || {};
+  const eol = b.endOfLife || {};
+  const decl = b.declarations || {};
+  const batt = b.batteryData || {};
+  const pkg = b.packaging || {};
+  const rep = b.repairability || {};
+
+  const recharge = id.rechargeable === true || id.rechargeable === 'true'
+    ? T('yes') : (id.rechargeable === false || id.rechargeable === 'false' ? T('no') : '');
+
+  let body = '';
+  body += section(T('identification'),
+    kv(T('productName'), id.productName) +
+    kv(T('industry'), id.industry) +
+    kv(T('batteryCategory'), id.batteryCategory) +
+    kv(T('rechargeable'), recharge) +
+    kv(T('capacityKWh'), id.capacityKWh) +
+    kv(T('model'), id.model) +
+    kv(T('serialNumber'), id.serialNumber) +
+    kv(T('manufactureDate'), id.manufactureDate));
+
+  body += section(T('manufacturerImporter'),
+    kv(T('manufacturer'), mfr.name) +
+    kv(T('registrationNo'), mfr.registrationNo) +
+    kv(T('manufacturerAddress'), mfr.address) +
+    kv(T('manufacturerCountry'), mfr.country) +
+    kv(T('importer'), imp.name) +
+    kv(T('importerAddress'), imp.address) +
+    kv(T('importerCountry'), imp.country));
+
+  body += section(T('specifications'),
+    kv(T('chemistry'), spec.chemistry) +
+    kv(T('nominalVoltageV'), spec.nominalVoltageV) +
+    kv(T('nominalCapacityAh'), spec.nominalCapacityAh) +
+    kv(T('energyWh'), spec.energyWh) +
+    kv(T('weightG'), spec.weightG) +
+    kv(T('cycleLife'), spec.cycleLife) +
+    kv(T('dimensions'), spec.dimensions));
+
+  body += section(T('carbonFootprint'),
+    kv(T('declaredValue'), cf.declarationValue) +
+    kv(T('unit'), cf.unit) +
+    kv(T('lifecycleStages'), cf.lifecycleStages));
+
+  body += section(T('recycledContent'),
+    kv(T('cobalt'), rc.cobaltPct) +
+    kv(T('lithium'), rc.lithiumPct) +
+    kv(T('nickel'), rc.nickelPct) +
+    kv(T('lead'), rc.leadPct));
+
+  let mat = '';
+  (b.materialComposition || []).forEach((m) => {
+    mat += kv(m.material, (m.weightG != null ? m.weightG + ' g · ' : '') + (m.pct != null ? m.pct + '%' : ''));
+  });
+  body += section(T('materialComposition'), mat);
+
+  body += section(T('batteryData'),
+    kv(T('performance'), batt.performance) +
+    kv(T('durability'), batt.durability) +
+    kv(T('expectedLifetime'), batt.expectedLifetime));
+
+  let svhc = '';
+  (b.svhc || []).forEach((s) => {
+    svhc += kv(s.substance, 'CAS ' + s.casNo + (s.concentration ? ' · ' + s.concentration : '') + (s.location ? ' · ' + s.location : ''));
+  });
+  body += section(T('svhc'), svhc);
+
+  body += section(T('packaging'),
+    kv(T('packagingType'), pkg.type) +
+    kv(T('recyclable'), pkg.recyclable === true ? T('yes') : (pkg.recyclable === false ? T('no') : '')) +
+    kv(T('note'), pkg.note));
+
+  body += section(T('repairability'),
+    kv(T('level'), rep.level) +
+    kv(T('note'), rep.note));
+
+  body += section(T('endOfLife'),
+    kv(T('collection'), eol.collection) +
+    kv(T('recyclingRate'), eol.recyclingRate) +
+    kv(T('instructions'), eol.instructions));
+
+  let files = '';
+  (b.files || []).forEach((f) => {
+    files += '<div class="row"><span class="k">' + esc(f.name || f.url) + '</span><span class="v"><a href="' + esc(f.url) + '" target="_blank" rel="noopener">' + esc(f.url) + '</a></span></div>';
+  });
+  body += section(T('filesLinks'), files);
+
+  body += section(T('declarations'),
+    kv(T('conformity'), decl.conformity) +
+    kv(T('dpp'), decl.dpp));
+
+  const langOptions = LANGUAGES.map((l) =>
+    '<option value="' + l.code + '"' + (l.code === lang ? ' selected' : '') + '>' + esc(l.name) + '</option>'
+  ).join('');
+
+  const jsonld = {
+    '@context': 'https://schema.org/',
+    '@type': 'Product',
+    name: id.productName,
+    gtin14: b.gtin,
+    category: id.batteryCategory,
+    manufacturer: { '@type': 'Organization', name: mfr.name, address: mfr.address, identifier: mfr.registrationNo },
+    importer: { '@type': 'Organization', name: imp.name, address: imp.address },
+    additionalProperty: [
+      { '@type': 'PropertyValue', name: 'capacityKWh', value: id.capacityKWh },
+      { '@type': 'PropertyValue', name: 'rechargeable', value: id.rechargeable },
+      { '@type': 'PropertyValue', name: 'chemistry', value: spec.chemistry },
+      { '@type': 'PropertyValue', name: 'carbonFootprintKgCO2eqPerKWh', value: cf.declarationValue }
+    ]
+  };
+
+  const gtin = b.gtin || '—';
+  const title = esc((id.productName || 'Battery') + ' · DPP');
+
+  return `<!DOCTYPE html>
+<html lang="${esc(lang)}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${title}</title>
+<style>
+  :root { --ink:#111827; --muted:#6b7280; --line:#e5e7eb; --brand:#0b5cff; --bg:#f3f4f6; --card:#ffffff; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",Arial,sans-serif; line-height:1.55; }
+  .doc { max-width:860px; margin:0 auto; padding:24px 16px 64px; }
+  header { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:22px 22px; margin-bottom:16px; }
+  .hdr-row { display:flex; gap:16px; align-items:flex-start; justify-content:space-between; flex-wrap:wrap; }
+  .badge { display:inline-block; background:var(--brand); color:#fff; font-size:12px; font-weight:700; letter-spacing:.5px; padding:4px 10px; border-radius:999px; margin-bottom:12px; }
+  h1 { margin:0 0 6px; font-size:24px; }
+  .gtin { font-family:"SFMono-Regular",Consolas,monospace; font-size:16px; color:var(--muted); letter-spacing:1px; }
+  .lang-switch { text-align:right; }
+  .lang-switch label { display:block; font-size:12px; color:var(--muted); margin-bottom:4px; }
+  .lang-switch select { font-size:14px; padding:6px 8px; border:1px solid var(--line); border-radius:8px; background:#fff; color:var(--ink); }
+  section { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:18px 22px; margin-bottom:16px; }
+  section h2 { margin:0 0 12px; font-size:15px; color:var(--brand); }
+  .row { display:flex; gap:12px; padding:7px 0; border-bottom:1px dashed var(--line); }
+  .row:last-child { border-bottom:none; }
+  .k { flex:0 0 240px; color:var(--muted); font-size:13px; }
+  .v { flex:1; font-size:14px; word-break:break-word; }
+  .v a { color:var(--brand); word-break:break-all; }
+  footer { color:var(--muted); font-size:12px; text-align:center; margin-top:8px; }
+  @media (max-width:520px) { .row { flex-direction:column; gap:2px; } .k { flex:none; } .hdr-row { flex-direction:column; } .lang-switch { text-align:left; } }
+  @media print { body { background:#fff; } .doc { max-width:none; padding:0; } section, header { break-inside:avoid; border:1px solid #999; } }
+</style>
+</head>
+<body>
+<div class="doc">
+  <header>
+    <div class="hdr-row">
+      <div>
+        <div class="badge">${esc(T('badge'))}</div>
+        <h1>${esc(id.productName || 'Battery')}</h1>
+        <div class="gtin">GTIN-14：${esc(gtin)}</div>
+      </div>
+      <div class="lang-switch">
+        <label for="lang">${esc(T('language'))}</label>
+        <select id="lang" onchange="location.href='?lang='+this.value">${langOptions}</select>
+      </div>
+    </div>
+  </header>
+  ${body}
+  <footer>${esc(T('generatedAt'))} ${esc(b.updatedAt || b.createdAt)} · ${esc(T('accessNote'))}</footer>
+</div>
+<script type="application/ld+json">${safeJson(jsonld)}</script>
+</body>
+</html>`;
+}
+
+/* ============================ 路由 ============================ */
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://localhost');
+  const p = url.pathname;
+
+  try {
+    if (req.method === 'GET' && p === '/healthz') {
+      return send(res, 200, 'ok', { 'Content-Type': 'text/plain; charset=utf-8' });
+    }
+
+    if (req.method === 'GET' && (p === '/' )) {
+      res.writeHead(302, { Location: '/admin' });
+      return res.end();
+    }
+
+    if (req.method === 'GET' && p === '/admin') {
+      return send(res, 200, fs.readFileSync(path.join(__dirname, 'admin.html'), 'utf8'));
+    }
+
+    // 公开档案页（多语言）
+    let m = p.match(/^\/p\/([^/]+)$/);
+    if (m && req.method === 'GET') {
+      const lang = detectLang(req.headers['accept-language'], url.searchParams.get('lang'));
+      const b = findBattery(decodeURIComponent(m[1]));
+      if (!b) {
+        return send(res, 404, '<!DOCTYPE html><html lang="' + lang + '"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body style="font-family:sans-serif;padding:40px;text-align:center"><h1>' + esc(t(lang, 'notFound')) + '</h1></body></html>');
+      }
+      return send(res, 200, renderDpp(b, req, lang));
+    }
+
+    // 二维码
+    m = p.match(/^\/api\/batteries\/([^/]+)\/(qr\.(?:png|svg))$/);
+    if (m && req.method === 'GET') {
+      const b = findBattery(decodeURIComponent(m[1]));
+      if (!b) return send(res, 404, { error: 'not found' });
+      const text = publicUrl(req, b.id);
+      if (m[2] === 'qr.png') {
+        const buf = await QRCode.toBuffer(text, { width: 512, margin: 2, errorCorrectionLevel: 'M' });
+        res.writeHead(200, { 'Content-Type': 'image/png', 'Content-Length': buf.length, 'Content-Disposition': 'inline; filename="' + b.gtin + '.png"' });
+        return res.end(buf);
+      }
+      const svg = await QRCode.toString(text, { type: 'svg', margin: 2, errorCorrectionLevel: 'M' });
+      res.writeHead(200, { 'Content-Type': 'image/svg+xml; charset=utf-8', 'Content-Length': Buffer.byteLength(svg) });
+      return res.end(svg);
+    }
+
+    // API：列表
+    if (req.method === 'GET' && p === '/api/batteries') {
+      const list = db.batteries.map((b) => withMeta(req, b));
+      return send(res, 200, { count: list.length, batteries: list });
+    }
+
+    // API：单条
+    m = p.match(/^\/api\/batteries\/([^/]+)$/);
+    if (m) {
+      const id = decodeURIComponent(m[1]);
+      const b = findBattery(id);
+
+      if (req.method === 'GET') {
+        if (!b) return send(res, 404, { error: 'not found' });
+        return send(res, 200, withMeta(req, b));
+      }
+
+      if (req.method === 'PUT') {
+        if (!b) return send(res, 404, { error: 'not found' });
+        let payload;
+        try { payload = JSON.parse(await readBody(req)); }
+        catch (e) { return send(res, 400, { error: 'invalid JSON' }); }
+        delete payload.id; // 不允许改 id
+        Object.assign(b, payload, { updatedAt: new Date().toISOString() });
+        saveDb();
+        return send(res, 200, withMeta(req, b));
+      }
+
+      if (req.method === 'DELETE') {
+        if (!b) return send(res, 404, { error: 'not found' });
+        db.batteries = db.batteries.filter((x) => x.id !== id);
+        saveDb();
+        return send(res, 200, { ok: true });
+      }
+    }
+
+    // API：新建
+    if (req.method === 'POST' && p === '/api/batteries') {
+      let payload;
+      try { payload = JSON.parse(await readBody(req)); }
+      catch (e) { return send(res, 400, { error: 'invalid JSON' }); }
+      if (!payload || typeof payload !== 'object') return send(res, 400, { error: 'body must be an object' });
+      const now = new Date().toISOString();
+      const b = Object.assign({
+        id: newId(),
+        gtin: '',
+        createdAt: now,
+        updatedAt: now,
+        identification: {}, manufacturer: {}, importer: {}, specifications: {},
+        carbonFootprint: {}, recycledContent: {}, materialComposition: [], batteryData: {},
+        svhc: [], packaging: {}, repairability: {}, endOfLife: {}, gallery: [], files: [], declarations: {}
+      }, payload, { id: newId() });
+      db.batteries.push(b);
+      saveDb();
+      return send(res, 201, withMeta(req, b));
+    }
+
+    send(res, 404, { error: 'not found' });
+  } catch (e) {
+    console.error('[server]', e);
+    send(res, 500, { error: 'server error' });
+  }
+});
+
+server.listen(PORT, HOST, () => {
+  console.log('Battery DPP passport running at http://' + HOST + ':' + PORT);
+  console.log('  管理后台 /admin   ·   公开档案 /p/:id   ·   数据文件 data/db.json');
+});

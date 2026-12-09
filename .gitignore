@@ -1,0 +1,5 @@
+node_modules/
+demo-qr.png
+data/*.bak
+.DS_Store
+*.log

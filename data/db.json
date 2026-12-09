@@ -1,0 +1,178 @@
+{
+  "batteries": [
+    {
+      "id": "smart-battery-001",
+      "gtin": "09521234567899",
+      "createdAt": "2026-12-09T10:00:00.000Z",
+      "updatedAt": "2026-12-09T10:00:00.000Z",
+      "identification": {
+        "productName": "智能电池组 Smart Battery Pack",
+        "industry": "电池 Battery",
+        "batteryCategory": "便携式—通用型 (Portable — General purpose)",
+        "rechargeable": true,
+        "capacityKWh": 75,
+        "model": "SBP-75",
+        "serialNumber": "SN20261209001",
+        "manufactureDate": "2026-12-01"
+      },
+      "manufacturer": {
+        "name": "东莞极准检测（示例）Dongguan Jizhun Testing (Demo)",
+        "registrationNo": "CN-DG-000000",
+        "address": "中国广东省东莞市（示例地址）Dongguan, Guangdong, China (Demo)",
+        "country": "CN"
+      },
+      "importer": {
+        "name": "EU Importer GmbH（示例）",
+        "address": "Berlin, Germany (Demo)",
+        "country": "DE"
+      },
+      "specifications": {
+        "chemistry": "锂离子 Lithium-ion",
+        "nominalVoltageV": 48,
+        "nominalCapacityAh": 1560,
+        "energyWh": 75000,
+        "weightG": 180000,
+        "cycleLife": "≥3000 次",
+        "dimensions": "1200×600×300 mm"
+      },
+      "carbonFootprint": {
+        "declarationValue": 55.2,
+        "unit": "kg CO2-eq / kWh",
+        "lifecycleStages": "原料开采、生产、运输、使用、报废（示例）"
+      },
+      "recycledContent": {
+        "cobaltPct": 12,
+        "lithiumPct": 6,
+        "nickelPct": 8,
+        "leadPct": 0
+      },
+      "materialComposition": [
+        {
+          "material": "锂 Lithium",
+          "weightG": 1800,
+          "pct": 1
+        },
+        {
+          "material": "钴 Cobalt",
+          "weightG": 7200,
+          "pct": 4
+        },
+        {
+          "material": "镍 Nickel",
+          "weightG": 9000,
+          "pct": 5
+        },
+        {
+          "material": "铝 Aluminum",
+          "weightG": 54000,
+          "pct": 30
+        },
+        {
+          "material": "其他 Others",
+          "weightG": 108000,
+          "pct": 60
+        }
+      ],
+      "batteryData": {
+        "performance": "示例性能数据（Demo performance data）",
+        "durability": "示例耐久数据（Demo durability data）",
+        "expectedLifetime": "10 年"
+      },
+      "svhc": [
+        {
+          "substance": "铅 Lead",
+          "casNo": "7439-92-1",
+          "concentration": "<0.1%",
+          "location": "焊点 Solder joints"
+        }
+      ],
+      "packaging": {
+        "type": "瓦楞纸箱 + 防静电袋",
+        "recyclable": true,
+        "note": "示例"
+      },
+      "repairability": {
+        "level": "可更换模组",
+        "note": "示例"
+      },
+      "endOfLife": {
+        "collection": "授权回收点",
+        "recyclingRate": "65%",
+        "instructions": "禁止投入生活垃圾，须交授权回收机构处理"
+      },
+      "gallery": [],
+      "files": [],
+      "declarations": {
+        "conformity": "符合欧盟电池法规 (EU) 2023/1542",
+        "dpp": "符合 ESPR 2024/1781 数字产品护照 (DPP) 要求"
+      }
+    },
+    {
+      "id": "b97e9f1cde5",
+      "gtin": "04138918277521",
+      "createdAt": "2026-12-09T09:20:07.141Z",
+      "updatedAt": "2026-12-09T09:20:07.141Z",
+      "identification": {
+        "productName": null,
+        "industry": null,
+        "batteryCategory": null,
+        "rechargeable": null,
+        "capacityKWh": null,
+        "model": null,
+        "serialNumber": null,
+        "manufactureDate": null
+      },
+      "manufacturer": {
+        "name": null,
+        "registrationNo": null,
+        "address": null,
+        "country": null
+      },
+      "importer": {
+        "name": null,
+        "address": null,
+        "country": null
+      },
+      "specifications": {
+        "chemistry": null,
+        "nominalVoltageV": null,
+        "nominalCapacityAh": null,
+        "energyWh": null,
+        "weightG": null,
+        "cycleLife": null,
+        "dimensions": null
+      },
+      "carbonFootprint": {
+        "declarationValue": null,
+        "unit": null,
+        "lifecycleStages": null
+      },
+      "recycledContent": {
+        "cobaltPct": null,
+        "lithiumPct": null,
+        "nickelPct": null,
+        "leadPct": null
+      },
+      "materialComposition": [],
+      "batteryData": {
+        "performance": null,
+        "durability": null,
+        "expectedLifetime": null
+      },
+      "svhc": [],
+      "packaging": {},
+      "repairability": {},
+      "endOfLife": {
+        "collection": null,
+        "recyclingRate": null,
+        "instructions": null
+      },
+      "gallery": [],
+      "files": [],
+      "declarations": {
+        "conformity": null,
+        "dpp": null
+      }
+    }
+  ]
+}
