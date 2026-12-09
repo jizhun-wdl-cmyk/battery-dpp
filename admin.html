@@ -140,6 +140,13 @@ var FORM = [
     ['batteryData.durability','耐久 / Durability','text'],
     ['batteryData.expectedLifetime','预期寿命','text']
   ]},
+  { title:'动态数据 Dynamic Data（随生命周期更新）', fields:[
+    ['dynamic.stateOfHealthPct','健康状态 SoH (%)','number'],
+    ['dynamic.stateOfChargePct','荷电状态 SoC (%)','number'],
+    ['dynamic.cycleCount','循环次数 Cycle count','number'],
+    ['dynamic.status','当前状态 Status（在用/存储/维修/报废）','text'],
+    ['dynamic.lastStatusUpdate','状态更新时间 Last update','date']
+  ]},
   { title:'报废处理 End of Life', fields:[
     ['endOfLife.collection','回收渠道 / Collection','text'],
     ['endOfLife.recyclingRate','回收率 / Recycling rate','text'],
@@ -152,6 +159,7 @@ var FORM = [
   { title:'列表类字段（JSON 数组，逗号分隔对象）', fields:[
     ['materialComposition','材料组成 [{"material":"锂","weightG":1800,"pct":1}]','json'],
     ['svhc','关注物质 [{"substance":"铅","casNo":"7439-92-1","concentration":"<0.1%","location":"焊点"}]','json'],
+    ['dynamic.events','动态记录 [{"type":"maintenance","date":"2026-12-01","description":"更换模组"}]','json'],
     ['files','文件链接 [{"name":"测试报告","url":"https://..."}]','json'],
     ['gallery','图库链接（字符串数组 ["https://..."]）','json']
   ]}

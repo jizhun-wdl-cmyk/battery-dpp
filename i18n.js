@@ -1657,4 +1657,37 @@ function t(lang, key) {
   return table[key] != null ? table[key] : (translations.en[key] != null ? translations.en[key] : key);
 }
 
+/* ===== 动态数据字段标签（25 语种，合并进 translations）===== */
+const dynamicLabels = {
+  en: { dynamicData: 'Dynamic Data', stateOfHealth: 'State of Health (SoH)', stateOfCharge: 'State of Charge (SoC)', cycleCount: 'Cycle count', status: 'Current status', lastStatusUpdate: 'Last status update', events: 'Events (maintenance & updates)' },
+  zh: { dynamicData: '动态数据', stateOfHealth: '健康状态 (SoH)', stateOfCharge: '荷电状态 (SoC)', cycleCount: '循环次数', status: '当前状态', lastStatusUpdate: '状态更新时间', events: '动态记录（维修与更新）' },
+  de: { dynamicData: 'Dynamische Daten', stateOfHealth: 'Gesundheitszustand (SoH)', stateOfCharge: 'Ladezustand (SoC)', cycleCount: 'Anzahl der Zyklen', status: 'Aktueller Status', lastStatusUpdate: 'Letzte Statusaktualisierung', events: 'Ereignisse (Wartung & Updates)' },
+  fr: { dynamicData: 'Données dynamiques', stateOfHealth: 'État de santé (SoH)', stateOfCharge: 'État de charge (SoC)', cycleCount: 'Nombre de cycles', status: 'Statut actuel', lastStatusUpdate: 'Dernière mise à jour du statut', events: 'Événements (maintenance & mises à jour)' },
+  it: { dynamicData: 'Dati dinamici', stateOfHealth: 'Stato di salute (SoH)', stateOfCharge: 'Stato di carica (SoC)', cycleCount: 'Numero di cicli', status: 'Stato attuale', lastStatusUpdate: 'Ultimo aggiornamento dello stato', events: 'Eventi (manutenzione & aggiornamenti)' },
+  es: { dynamicData: 'Datos dinámicos', stateOfHealth: 'Estado de salud (SoH)', stateOfCharge: 'Estado de carga (SoC)', cycleCount: 'Número de ciclos', status: 'Estado actual', lastStatusUpdate: 'Última actualización de estado', events: 'Eventos (mantenimiento y actualizaciones)' },
+  pt: { dynamicData: 'Dados dinâmicos', stateOfHealth: 'Estado de saúde (SoH)', stateOfCharge: 'Estado de carga (SoC)', cycleCount: 'Número de ciclos', status: 'Estado atual', lastStatusUpdate: 'Última atualização de estado', events: 'Eventos (manutenção e atualizações)' },
+  nl: { dynamicData: 'Dynamische gegevens', stateOfHealth: 'Gezondheidstoestand (SoH)', stateOfCharge: 'Laadtoestand (SoC)', cycleCount: 'Aantal cycli', status: 'Huidige status', lastStatusUpdate: 'Laatste statusupdate', events: 'Gebeurtenissen (onderhoud & updates)' },
+  da: { dynamicData: 'Dynamiske data', stateOfHealth: 'Sundhedstilstand (SoH)', stateOfCharge: 'Ladetilstand (SoC)', cycleCount: 'Antal cyklusser', status: 'Aktuel status', lastStatusUpdate: 'Sidste statusopdatering', events: 'Hændelser (vedligeholdelse & opdateringer)' },
+  sv: { dynamicData: 'Dynamiska data', stateOfHealth: 'Hälsotillstånd (SoH)', stateOfCharge: 'Laddningstillstånd (SoC)', cycleCount: 'Antal cykler', status: 'Aktuell status', lastStatusUpdate: 'Senaste statusuppdatering', events: 'Händelser (underhåll & uppdateringar)' },
+  fi: { dynamicData: 'Dynaamiset tiedot', stateOfHealth: 'Kunto (SoH)', stateOfCharge: 'Varaustila (SoC)', cycleCount: 'Syklimäärä', status: 'Nykyinen tila', lastStatusUpdate: 'Viimeisin tilapäivitys', events: 'Tapahtumat (huolto & päivitykset)' },
+  el: { dynamicData: 'Δυναμικά δεδομένα', stateOfHealth: 'Κατάσταση υγείας (SoH)', stateOfCharge: 'Κατάσταση φόρτισης (SoC)', cycleCount: 'Αριθμός κύκλων', status: 'Τρέχουσα κατάσταση', lastStatusUpdate: 'Τελευταία ενημέρωση κατάστασης', events: 'Συμβάντα (συντήρηση & ενημερώσεις)' },
+  pl: { dynamicData: 'Dane dynamiczne', stateOfHealth: 'Stan zdrowia (SoH)', stateOfCharge: 'Stan naładowania (SoC)', cycleCount: 'Liczba cykli', status: 'Aktualny status', lastStatusUpdate: 'Ostatnia aktualizacja statusu', events: 'Zdarzenia (konserwacja i aktualizacje)' },
+  cs: { dynamicData: 'Dynamická data', stateOfHealth: 'Zdravotní stav (SoH)', stateOfCharge: 'Stav nabití (SoC)', cycleCount: 'Počet cyklů', status: 'Aktuální stav', lastStatusUpdate: 'Poslední aktualizace stavu', events: 'Události (údržba a aktualizace)' },
+  sk: { dynamicData: 'Dynamické údaje', stateOfHealth: 'Zdravotný stav (SoH)', stateOfCharge: 'Stav nabitia (SoC)', cycleCount: 'Počet cyklov', status: 'Aktuálny stav', lastStatusUpdate: 'Posledná aktualizácia stavu', events: 'Udalosti (údržba a aktualizácie)' },
+  hu: { dynamicData: 'Dinamikus adatok', stateOfHealth: 'Egészségi állapot (SoH)', stateOfCharge: 'Töltöttségi állapot (SoC)', cycleCount: 'Ciklusok száma', status: 'Aktuális állapot', lastStatusUpdate: 'Utolsó állapotfrissítés', events: 'Események (karbantartás és frissítések)' },
+  ro: { dynamicData: 'Date dinamice', stateOfHealth: 'Stare de sănătate (SoH)', stateOfCharge: 'Stare de încărcare (SoC)', cycleCount: 'Număr de cicluri', status: 'Stare curentă', lastStatusUpdate: 'Ultima actualizare a stării', events: 'Evenimente (întreținere și actualizări)' },
+  bg: { dynamicData: 'Динамични данни', stateOfHealth: 'Здравно състояние (SoH)', stateOfCharge: 'Състояние на заряд (SoC)', cycleCount: 'Брой цикли', status: 'Текущо състояние', lastStatusUpdate: 'Последна актуализация на състоянието', events: 'Събития (поддръжка и актуализации)' },
+  hr: { dynamicData: 'Dinamički podaci', stateOfHealth: 'Zdravstveno stanje (SoH)', stateOfCharge: 'Stanje napunjenosti (SoC)', cycleCount: 'Broj ciklusa', status: 'Trenutni status', lastStatusUpdate: 'Posljednje ažuriranje statusa', events: 'Događaji (održavanje i ažuriranja)' },
+  sl: { dynamicData: 'Dinamični podatki', stateOfHealth: 'Zdravstveno stanje (SoH)', stateOfCharge: 'Stanje napolnjenosti (SoC)', cycleCount: 'Število ciklov', status: 'Trenutno stanje', lastStatusUpdate: 'Zadnja posodobitev stanja', events: 'Dogodki (vzdrževanje in posodobitve)' },
+  et: { dynamicData: 'Dünaamilised andmed', stateOfHealth: 'Tervislik seisund (SoH)', stateOfCharge: 'Laetuse tase (SoC)', cycleCount: 'Tsüklite arv', status: 'Praegune olek', lastStatusUpdate: 'Viimane oleku värskendus', events: 'Sündmused (hooldus ja värskendused)' },
+  lv: { dynamicData: 'Dinamiskie dati', stateOfHealth: 'Veselības stāvoklis (SoH)', stateOfCharge: 'Uzlādes stāvoklis (SoC)', cycleCount: 'Ciklu skaits', status: 'Pašreizējais statuss', lastStatusUpdate: 'Pēdējais statusa atjauninājums', events: 'Notikumi (apkope un atjauninājumi)' },
+  lt: { dynamicData: 'Dinaminiai duomenys', stateOfHealth: 'Sveikatos būklė (SoH)', stateOfCharge: 'Įkrovos būklė (SoC)', cycleCount: 'Ciklų skaičius', status: 'Dabartinė būsena', lastStatusUpdate: 'Paskutinis būsenos atnaujinimas', events: 'Įvykiai (priežiūra ir atnaujinimai)' },
+  mt: { dynamicData: 'Data dinamika', stateOfHealth: 'Stat ta\' saħħa (SoH)', stateOfCharge: 'Stat ta\' ċarġ (SoC)', cycleCount: 'Għadd ta\' ċikli', status: 'Status attwali', lastStatusUpdate: 'L-aħħar aġġornament tal-istatus', events: 'Avvenimenti (manutenzjoni u aġġornamenti)' },
+  ga: { dynamicData: 'Sonraí dinimiciúla', stateOfHealth: 'Stádas sláinte (SoH)', stateOfCharge: 'Stádas luchtaithe (SoC)', cycleCount: 'Líon na dtimthriallta', status: 'Stádas reatha', lastStatusUpdate: 'An nuashonrú stádais is déanaí', events: 'Imeachtaí (cothabháil agus nuashonruithe)' }
+};
+
+Object.keys(dynamicLabels).forEach(function (code) {
+  if (translations[code]) Object.assign(translations[code], dynamicLabels[code]);
+});
+
 module.exports = { translations, LANGUAGES, SUPPORTED, detectLang, t };

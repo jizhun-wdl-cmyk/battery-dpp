@@ -21,7 +21,49 @@ const DB_FILE = path.join(DATA_DIR, 'db.json');
 /* ============================ 数据存储 ============================ */
 let db = { batteries: [] };
 
-function loadDb() {
+// PostgreSQL（可选）：设置 DATABASE_URL 后启用持久化，否则回退本地 db.json
+let pgPool = null;
+if (process.env.DATABASE_URL) {
+  try {
+    const { Pool } = require('pg');
+    pgPool = new Pool({ connectionString: process.env.DATABASE_URL });
+  } catch (e) {
+    console.error('[db] pg 未安装，回退到本地文件存储：', e.message);
+    pgPool = null;
+  }
+}
+
+async function loadDb() {
+  if (pgPool) {
+    try {
+      await pgPool.query(`CREATE TABLE IF NOT EXISTS batteries (
+        id TEXT PRIMARY KEY,
+        data JSONB NOT NULL,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      )`);
+      const { rows } = await pgPool.query('SELECT data FROM batteries ORDER BY updated_at');
+      if (rows.length > 0) {
+        db.batteries = rows.map((r) => r.data);
+      } else if (fs.existsSync(DB_FILE)) {
+        // 首次连接：用本地 db.json 播种到数据库
+        const parsed = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
+        db.batteries = Array.isArray(parsed.batteries) ? parsed.batteries : [];
+        for (const b of db.batteries) {
+          await pgPool.query(
+            'INSERT INTO batteries (id, data, updated_at) VALUES ($1, $2::jsonb, $3) ON CONFLICT (id) DO NOTHING',
+            [b.id, JSON.stringify(b), b.updatedAt || b.createdAt || new Date().toISOString()]
+          );
+        }
+      } else {
+        db.batteries = [];
+      }
+      console.log('[db] 已从 PostgreSQL 加载 ' + db.batteries.length + ' 条电池档案');
+      return;
+    } catch (e) {
+      console.error('[db] PostgreSQL 加载失败，回退到本地文件：', e.message);
+      pgPool = null;
+    }
+  }
   try {
     if (fs.existsSync(DB_FILE)) {
       const parsed = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
@@ -33,7 +75,31 @@ function loadDb() {
   }
 }
 
-function saveDb() {
+async function saveDb() {
+  if (pgPool) {
+    try {
+      const client = await pgPool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query('DELETE FROM batteries');
+        for (const b of db.batteries) {
+          await client.query(
+            'INSERT INTO batteries (id, data, updated_at) VALUES ($1, $2::jsonb, $3)',
+            [b.id, JSON.stringify(b), b.updatedAt || b.createdAt || new Date().toISOString()]
+          );
+        }
+        await client.query('COMMIT');
+        return;
+      } catch (e) {
+        await client.query('ROLLBACK');
+        throw e;
+      } finally {
+        client.release();
+      }
+    } catch (e) {
+      console.error('[db] PostgreSQL 保存失败：', e.message);
+    }
+  }
   fs.mkdirSync(DATA_DIR, { recursive: true });
   fs.writeFileSync(DB_FILE, JSON.stringify({ batteries: db.batteries }, null, 2), 'utf8');
 }
@@ -41,8 +107,6 @@ function saveDb() {
 function findBattery(id) {
   return db.batteries.find((b) => b.id === id);
 }
-
-loadDb();
 
 /* ============================ 通用工具 ============================ */
 function send(res, code, body, headers) {
@@ -132,6 +196,7 @@ function renderDpp(b, req, lang) {
   const batt = b.batteryData || {};
   const pkg = b.packaging || {};
   const rep = b.repairability || {};
+  const dyn = b.dynamic || {};
 
   const recharge = id.rechargeable === true || id.rechargeable === 'true'
     ? T('yes') : (id.rechargeable === false || id.rechargeable === 'false' ? T('no') : '');
@@ -187,6 +252,19 @@ function renderDpp(b, req, lang) {
     kv(T('durability'), batt.durability) +
     kv(T('expectedLifetime'), batt.expectedLifetime));
 
+  body += section(T('dynamicData'),
+    kv(T('stateOfHealth'), dyn.stateOfHealthPct != null ? dyn.stateOfHealthPct + ' %' : '') +
+    kv(T('stateOfCharge'), dyn.stateOfChargePct != null ? dyn.stateOfChargePct + ' %' : '') +
+    kv(T('cycleCount'), dyn.cycleCount) +
+    kv(T('status'), dyn.status) +
+    kv(T('lastStatusUpdate'), dyn.lastStatusUpdate));
+
+  let evts = '';
+  (dyn.events || []).forEach((ev) => {
+    evts += kv((ev.type || '') + (ev.date ? ' · ' + ev.date : ''), ev.description || '');
+  });
+  body += section(T('events'), evts);
+
   let svhc = '';
   (b.svhc || []).forEach((s) => {
     svhc += kv(s.substance, 'CAS ' + s.casNo + (s.concentration ? ' · ' + s.concentration : '') + (s.location ? ' · ' + s.location : ''));
@@ -233,7 +311,10 @@ function renderDpp(b, req, lang) {
       { '@type': 'PropertyValue', name: 'capacityKWh', value: id.capacityKWh },
       { '@type': 'PropertyValue', name: 'rechargeable', value: id.rechargeable },
       { '@type': 'PropertyValue', name: 'chemistry', value: spec.chemistry },
-      { '@type': 'PropertyValue', name: 'carbonFootprintKgCO2eqPerKWh', value: cf.declarationValue }
+      { '@type': 'PropertyValue', name: 'carbonFootprintKgCO2eqPerKWh', value: cf.declarationValue },
+      { '@type': 'PropertyValue', name: 'stateOfHealthPct', value: dyn.stateOfHealthPct },
+      { '@type': 'PropertyValue', name: 'cycleCount', value: dyn.cycleCount },
+      { '@type': 'PropertyValue', name: 'status', value: dyn.status }
     ]
   };
 
@@ -364,14 +445,14 @@ const server = http.createServer(async (req, res) => {
         catch (e) { return send(res, 400, { error: 'invalid JSON' }); }
         delete payload.id; // 不允许改 id
         Object.assign(b, payload, { updatedAt: new Date().toISOString() });
-        saveDb();
+        await saveDb();
         return send(res, 200, withMeta(req, b));
       }
 
       if (req.method === 'DELETE') {
         if (!b) return send(res, 404, { error: 'not found' });
         db.batteries = db.batteries.filter((x) => x.id !== id);
-        saveDb();
+        await saveDb();
         return send(res, 200, { ok: true });
       }
     }
@@ -390,10 +471,11 @@ const server = http.createServer(async (req, res) => {
         updatedAt: now,
         identification: {}, manufacturer: {}, importer: {}, specifications: {},
         carbonFootprint: {}, recycledContent: {}, materialComposition: [], batteryData: {},
+        dynamic: { stateOfHealthPct: null, stateOfChargePct: null, cycleCount: null, status: '', lastStatusUpdate: '', events: [] },
         svhc: [], packaging: {}, repairability: {}, endOfLife: {}, gallery: [], files: [], declarations: {}
       }, payload, { id: newId() });
       db.batteries.push(b);
-      saveDb();
+      await saveDb();
       return send(res, 201, withMeta(req, b));
     }
 
@@ -404,7 +486,10 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, HOST, () => {
-  console.log('Battery DPP passport running at http://' + HOST + ':' + PORT);
-  console.log('  管理后台 /admin   ·   公开档案 /p/:id   ·   数据文件 data/db.json');
-});
+(async function main() {
+  await loadDb();
+  server.listen(PORT, HOST, () => {
+    console.log('Battery DPP passport running at http://' + HOST + ':' + PORT);
+    console.log('  管理后台 /admin   ·   公开档案 /p/:id   ·   存储：' + (pgPool ? 'PostgreSQL' : 'data/db.json'));
+  });
+})();

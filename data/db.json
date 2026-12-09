@@ -78,6 +78,20 @@
         "durability": "示例耐久数据（Demo durability data）",
         "expectedLifetime": "10 年"
       },
+      "dynamic": {
+        "stateOfHealthPct": 98,
+        "stateOfChargePct": 76,
+        "cycleCount": 128,
+        "status": "在用 In use",
+        "lastStatusUpdate": "2026-12-09",
+        "events": [
+          {
+            "type": "maintenance",
+            "date": "2026-11-20",
+            "description": "例行检测，容量正常（示例）Routine check, capacity OK (demo)"
+          }
+        ]
+      },
       "svhc": [
         {
           "substance": "铅 Lead",
