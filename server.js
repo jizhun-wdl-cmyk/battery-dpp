@@ -201,6 +201,66 @@ function diffKeys(oldObj, newObj) {
   return out;
 }
 
+/* ============================ 后台认证（EN 18222 访问权限） ============================ */
+const ADMIN_USER = process.env.ADMIN_USER || 'admin';
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'admin123';
+const ADMIN_SALT = crypto.randomBytes(16);
+const ADMIN_HASH = crypto.scryptSync(ADMIN_PASSWORD, ADMIN_SALT, 64);
+const sessions = new Map();
+
+function verifyPassword(pw) {
+  const a = crypto.scryptSync(String(pw || ''), ADMIN_SALT, 64);
+  return a.length === ADMIN_HASH.length && crypto.timingSafeEqual(a, ADMIN_HASH);
+}
+
+function parseCookies(req) {
+  const out = {};
+  const raw = req.headers.cookie;
+  if (!raw) return out;
+  raw.split(';').forEach(function (part) {
+    const i = part.indexOf('=');
+    if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+  });
+  return out;
+}
+
+function isAdminAuthed(req) {
+  const token = parseCookies(req).dpp_session;
+  if (!token) return false;
+  const rec = sessions.get(token);
+  if (!rec) return false;
+  if (Date.now() > rec.expires) { sessions.delete(token); return false; }
+  return true;
+}
+
+function setSession(res, req) {
+  const token = crypto.randomBytes(32).toString('hex');
+  sessions.set(token, { expires: Date.now() + 24 * 3600 * 1000 });
+  const secure = req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
+  res.setHeader('Set-Cookie', 'dpp_session=' + token + '; HttpOnly; Path=/; SameSite=Lax; Max-Age=86400' + secure);
+}
+
+function clearSession(res) {
+  res.setHeader('Set-Cookie', 'dpp_session=; HttpOnly; Path=/; SameSite=Lax; Max-Age=0');
+}
+
+function parseFormUrlencoded(str) {
+  const out = {};
+  (str || '').split('&').forEach(function (pair) {
+    if (!pair) return;
+    const i = pair.indexOf('=');
+    const k = decodeURIComponent(i < 0 ? pair : pair.slice(0, i).replace(/\+/g, ' '));
+    const v = decodeURIComponent(i < 0 ? '' : pair.slice(i + 1).replace(/\+/g, ' '));
+    if (k) out[k] = v;
+  });
+  return out;
+}
+
+function renderLogin(errorMsg) {
+  const err = errorMsg ? '<p style="color:#d92d20;font-size:13px;margin:0 0 10px">' + esc(errorMsg) + '</p>' : '';
+  return '<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>登录 · 电池 DPP 后台</title></head><body style="font-family:-apple-system,BlinkMacSystemFont,&quot;Segoe UI&quot;,&quot;PingFang SC&quot;,&quot;Microsoft YaHei&quot;,sans-serif;background:#f3f4f6;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0"><form class="box" method="post" action="/login" style="background:#fff;border:1px solid #e5e7eb;border-radius:14px;padding:28px;width:320px"><h1 style="font-size:18px;margin:0 0 16px">电池 DPP 管理后台</h1>' + err + '<input name="username" placeholder="用户名" autocomplete="username" style="width:100%;padding:9px 10px;border:1px solid #e5e7eb;border-radius:8px;font-size:14px;margin-bottom:12px;box-sizing:border-box"><input name="password" type="password" placeholder="密码" autocomplete="current-password" style="width:100%;padding:9px 10px;border:1px solid #e5e7eb;border-radius:8px;font-size:14px;margin-bottom:12px;box-sizing:border-box"><button type="submit" style="width:100%;background:#0b5cff;color:#fff;border:none;border-radius:8px;padding:10px;font-size:14px;font-weight:600;cursor:pointer">登录</button><div style="color:#6b7280;font-size:12px;text-align:center;margin-top:12px">默认 admin / admin123（请在环境变量 ADMIN_USER / ADMIN_PASSWORD 中修改）</div></form></body></html>';
+}
+
 /* ============================ DPP 档案页（服务端渲染） ============================ */
 function kv(label, value) {
   if (value == null || value === '') return '';
@@ -448,7 +508,29 @@ const server = http.createServer(async (req, res) => {
       return res.end();
     }
 
+    // 后台登录 / 退出
+    if (req.method === 'GET' && p === '/login') {
+      if (isAdminAuthed(req)) { res.writeHead(302, { Location: '/admin' }); return res.end(); }
+      return send(res, 200, renderLogin(''));
+    }
+    if (req.method === 'POST' && p === '/login') {
+      const body = await readBody(req);
+      const fields = parseFormUrlencoded(body);
+      if (fields.username === ADMIN_USER && verifyPassword(fields.password)) {
+        setSession(res, req);
+        res.writeHead(302, { Location: '/admin' });
+        return res.end();
+      }
+      return send(res, 401, renderLogin('用户名或密码错误'));
+    }
+    if (p === '/logout' && (req.method === 'GET' || req.method === 'POST')) {
+      clearSession(res);
+      res.writeHead(302, { Location: '/login' });
+      return res.end();
+    }
+
     if (req.method === 'GET' && p === '/admin') {
+      if (!isAdminAuthed(req)) { res.writeHead(302, { Location: '/login' }); return res.end(); }
       return send(res, 200, fs.readFileSync(path.join(__dirname, 'admin.html'), 'utf8'));
     }
 
@@ -535,6 +617,7 @@ const server = http.createServer(async (req, res) => {
 
     // API：列表
     if (req.method === 'GET' && p === '/api/batteries') {
+      if (!isAdminAuthed(req)) return send(res, 401, { error: 'unauthorized' });
       const list = db.batteries.map((b) => withMeta(req, b));
       return send(res, 200, { count: list.length, batteries: list });
     }
@@ -544,6 +627,7 @@ const server = http.createServer(async (req, res) => {
     if (m) {
       const id = decodeURIComponent(m[1]);
       const b = findBattery(id);
+      if (!isAdminAuthed(req)) return send(res, 401, { error: 'unauthorized' });
 
       if (req.method === 'GET') {
         if (!b) return send(res, 404, { error: 'not found' });
@@ -573,6 +657,7 @@ const server = http.createServer(async (req, res) => {
 
     // API：新建
     if (req.method === 'POST' && p === '/api/batteries') {
+      if (!isAdminAuthed(req)) return send(res, 401, { error: 'unauthorized' });
       let payload;
       try { payload = JSON.parse(await readBody(req)); }
       catch (e) { return send(res, 400, { error: 'invalid JSON' }); }

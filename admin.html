@@ -51,6 +51,7 @@
     <h1>欧盟电池 DPP 管理后台</h1>
     <span class="sub">Battery Digital Product Passport</span>
     <span class="spacer"></span>
+    <button id="btnLogout" class="ghost">退出登录</button>
     <button id="btnNew">＋ 新增电池</button>
   </div>
 </div>
@@ -221,6 +222,7 @@ async function api(method, path, body){
   var opt={ method:method, headers:{} };
   if (body!==undefined){ opt.headers['Content-Type']='application/json'; opt.body=JSON.stringify(body); }
   var r = await fetch(path, opt);
+  if (r.status===401){ location.href='/login'; throw new Error('未登录'); }
   var data = await r.json().catch(function(){ return {}; });
   if (!r.ok) throw new Error(data.error || ('HTTP '+r.status));
   return data;
@@ -376,6 +378,7 @@ function copyText(t){
 }
 
 /* ===== 初始化 ===== */
+document.getElementById('btnLogout').onclick = function(){ location.href='/logout'; };
 document.getElementById('btnNew').onclick = function(){ openForm(null); };
 document.getElementById('btnBack').onclick = function(){ show('list'); };
 document.getElementById('btnSave').onclick = save;
