@@ -163,18 +163,53 @@ function publicUrl(req, id) {
   return baseUrl(req) + '/p/' + id;
 }
 
+/** 生成 GS1 Digital Link（AI 01=GTIN / 10=批次 / 21=序列号） */
+function gs1DigitalLink(req, b) {
+  const gtin = String(b.gtin || '').trim();
+  if (!gtin) return null;
+  let u = baseUrl(req) + '/01/' + encodeURIComponent(gtin);
+  const batch = String((b.identification && b.identification.batchNumber) || '').trim();
+  if (batch) u += '/10/' + encodeURIComponent(batch);
+  const serial = String((b.identification && b.identification.serialNumber) || '').trim();
+  if (serial) u += '/21/' + encodeURIComponent(serial);
+  return u;
+}
+
 function withMeta(req, b) {
   return Object.assign({}, b, {
     publicUrl: publicUrl(req, b.id),
+    gs1DigitalLink: gs1DigitalLink(req, b),
     qrPng: '/api/batteries/' + b.id + '/qr.png',
     qrSvg: '/api/batteries/' + b.id + '/qr.svg'
   });
+}
+
+/** 版本留痕：每次写入追加一条审计记录 */
+function audit(b, source, changed) {
+  if (!Array.isArray(b.auditLog)) b.auditLog = [];
+  b.auditLog.unshift({ ts: new Date().toISOString(), source: source, changed: changed.slice(0, 30) });
+  if (b.auditLog.length > 500) b.auditLog.length = 500;
+}
+
+/** 顶层字段差异（用于记录哪些字段被修改） */
+function diffKeys(oldObj, newObj) {
+  const keys = new Set(Object.keys(oldObj || {}).concat(Object.keys(newObj || {})));
+  const out = [];
+  keys.forEach(function (k) {
+    if (JSON.stringify(oldObj[k]) !== JSON.stringify(newObj[k])) out.push(k);
+  });
+  return out;
 }
 
 /* ============================ DPP 档案页（服务端渲染） ============================ */
 function kv(label, value) {
   if (value == null || value === '') return '';
   return '<div class="row"><span class="k">' + esc(label) + '</span><span class="v">' + esc(value) + '</span></div>';
+}
+
+function kvLink(label, url) {
+  if (!url) return '';
+  return '<div class="row"><span class="k">' + esc(label) + '</span><span class="v"><a href="' + esc(url) + '" target="_blank" rel="noopener">' + esc(url) + '</a></span></div>';
 }
 
 function section(title, inner) {
@@ -210,7 +245,11 @@ function renderDpp(b, req, lang) {
     kv(T('capacityKWh'), id.capacityKWh) +
     kv(T('model'), id.model) +
     kv(T('serialNumber'), id.serialNumber) +
-    kv(T('manufactureDate'), id.manufactureDate));
+    kv(T('batchNumber'), id.batchNumber) +
+    kv(T('manufactureDate'), id.manufactureDate) +
+    kv(T('factoryLocation'), id.factoryLocation) +
+    kv(T('gln'), id.gln) +
+    kvLink(T('uniqueIdentifier'), gs1DigitalLink(req, b)));
 
   body += section(T('manufacturerImporter'),
     kv(T('manufacturer'), mfr.name) +
@@ -220,6 +259,13 @@ function renderDpp(b, req, lang) {
     kv(T('importer'), imp.name) +
     kv(T('importerAddress'), imp.address) +
     kv(T('importerCountry'), imp.country));
+
+  const eo = b.economicOperators || {};
+  const ar = b.authorizedRepresentative || {};
+  const arFull = ar.name ? [ar.name, ar.address, ar.country].filter(Boolean).join(' · ') : '';
+  body += section(T('economicOperators'),
+    kv(T('producerRegistration'), eo.producerRegistrationNo) +
+    kv(T('authorizedRepresentative'), arFull));
 
   body += section(T('specifications'),
     kv(T('chemistry'), spec.chemistry) +
@@ -293,7 +339,14 @@ function renderDpp(b, req, lang) {
 
   body += section(T('declarations'),
     kv(T('conformity'), decl.conformity) +
-    kv(T('dpp'), decl.dpp));
+    kv(T('dpp'), decl.dpp) +
+    kvLink(T('euDoc'), decl.euDoc));
+
+  let auditHtml = '';
+  (b.auditLog || []).slice(0, 20).forEach(function (a) {
+    auditHtml += kv((a.ts || '') + ' · ' + (a.source || ''), (a.changed || []).join(', '));
+  });
+  body += section(T('auditLog'), auditHtml);
 
   const langOptions = LANGUAGES.map((l) =>
     '<option value="' + l.code + '"' + (l.code === lang ? ' selected' : '') + '>' + esc(l.name) + '</option>'
@@ -302,6 +355,7 @@ function renderDpp(b, req, lang) {
   const jsonld = {
     '@context': 'https://schema.org/',
     '@type': 'Product',
+    '@id': gs1DigitalLink(req, b) || publicUrl(req, b.id),
     name: id.productName,
     gtin14: b.gtin,
     category: id.batteryCategory,
@@ -310,8 +364,12 @@ function renderDpp(b, req, lang) {
     additionalProperty: [
       { '@type': 'PropertyValue', name: 'capacityKWh', value: id.capacityKWh },
       { '@type': 'PropertyValue', name: 'rechargeable', value: id.rechargeable },
+      { '@type': 'PropertyValue', name: 'batchNumber', value: id.batchNumber },
+      { '@type': 'PropertyValue', name: 'gln', value: id.gln },
+      { '@type': 'PropertyValue', name: 'factoryLocation', value: id.factoryLocation },
       { '@type': 'PropertyValue', name: 'chemistry', value: spec.chemistry },
       { '@type': 'PropertyValue', name: 'carbonFootprintKgCO2eqPerKWh', value: cf.declarationValue },
+      { '@type': 'PropertyValue', name: 'producerRegistrationNo', value: eo.producerRegistrationNo },
       { '@type': 'PropertyValue', name: 'stateOfHealthPct', value: dyn.stateOfHealthPct },
       { '@type': 'PropertyValue', name: 'cycleCount', value: dyn.cycleCount },
       { '@type': 'PropertyValue', name: 'status', value: dyn.status }
@@ -405,12 +463,32 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, renderDpp(b, req, lang));
     }
 
+    // GS1 数字链接解析（AI 01=GTIN / 10=批次 / 21=序列号）
+    m = p.match(/^\/01\/([^/]+)(?:\/10\/([^/]+))?(?:\/21\/([^/]+))?$/);
+    if (m && req.method === 'GET') {
+      const lang = detectLang(req.headers['accept-language'], url.searchParams.get('lang'));
+      const gtin = decodeURIComponent(m[1]);
+      const batch = m[2] ? decodeURIComponent(m[2]) : null;
+      const serial = m[3] ? decodeURIComponent(m[3]) : null;
+      let b = db.batteries.find((x) => String(x.gtin || '').trim() === gtin);
+      if (b && batch) {
+        const bb = String((b.identification && b.identification.batchNumber) || '').trim();
+        if (bb !== batch) b = null;
+      }
+      if (b && serial) {
+        const ss = String((b.identification && b.identification.serialNumber) || '').trim();
+        if (ss !== serial) b = null;
+      }
+      if (!b) return send(res, 404, '<!DOCTYPE html><html lang="' + lang + '"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body style="font-family:sans-serif;padding:40px;text-align:center"><h1>' + esc(t(lang, 'notFound')) + '</h1></body></html>');
+      return send(res, 200, renderDpp(b, req, lang));
+    }
+
     // 二维码
     m = p.match(/^\/api\/batteries\/([^/]+)\/(qr\.(?:png|svg))$/);
     if (m && req.method === 'GET') {
       const b = findBattery(decodeURIComponent(m[1]));
       if (!b) return send(res, 404, { error: 'not found' });
-      const text = publicUrl(req, b.id);
+      const text = gs1DigitalLink(req, b) || publicUrl(req, b.id);
       if (m[2] === 'qr.png') {
         const buf = await QRCode.toBuffer(text, { width: 512, margin: 2, errorCorrectionLevel: 'M' });
         res.writeHead(200, { 'Content-Type': 'image/png', 'Content-Length': buf.length, 'Content-Disposition': 'inline; filename="' + b.gtin + '.png"' });
@@ -419,6 +497,40 @@ const server = http.createServer(async (req, res) => {
       const svg = await QRCode.toString(text, { type: 'svg', margin: 2, errorCorrectionLevel: 'M' });
       res.writeHead(200, { 'Content-Type': 'image/svg+xml; charset=utf-8', 'Content-Length': Buffer.byteLength(svg) });
       return res.end(svg);
+    }
+
+    // API：动态数据更新（供 BMS / 检测系统实时推送，含版本留痕）
+    m = p.match(/^\/api\/batteries\/([^/]+)\/dynamic$/);
+    if (m && req.method === 'POST') {
+      const id = decodeURIComponent(m[1]);
+      const b = findBattery(id);
+      if (!b) return send(res, 404, { error: 'not found' });
+      const token = process.env.UPDATE_TOKEN;
+      if (token) {
+        const auth = req.headers['authorization'] || '';
+        const provided = auth.indexOf('Bearer ') === 0 ? auth.slice(7) : (req.headers['x-update-token'] || '');
+        if (provided !== token) return send(res, 401, { error: 'unauthorized' });
+      }
+      let payload;
+      try { payload = JSON.parse(await readBody(req)); }
+      catch (e) { return send(res, 400, { error: 'invalid JSON' }); }
+      if (!payload || typeof payload !== 'object') return send(res, 400, { error: 'body must be an object' });
+      if (!b.dynamic || typeof b.dynamic !== 'object') b.dynamic = { events: [] };
+      const dyn = b.dynamic;
+      const changed = [];
+      ['stateOfHealthPct', 'stateOfChargePct', 'cycleCount', 'status'].forEach(function (k) {
+        if (payload[k] !== undefined) { dyn[k] = payload[k]; changed.push(k + '=' + payload[k]); }
+      });
+      if (payload.event && (payload.event.type || payload.event.description)) {
+        dyn.events = Array.isArray(dyn.events) ? dyn.events : [];
+        dyn.events.unshift(Object.assign({ date: new Date().toISOString().slice(0, 10) }, payload.event));
+        changed.push('event:' + (payload.event.type || 'custom'));
+      }
+      dyn.lastStatusUpdate = new Date().toISOString();
+      audit(b, payload.source || 'api', changed);
+      b.updatedAt = new Date().toISOString();
+      await saveDb();
+      return send(res, 200, withMeta(req, b));
     }
 
     // API：列表
@@ -444,7 +556,9 @@ const server = http.createServer(async (req, res) => {
         try { payload = JSON.parse(await readBody(req)); }
         catch (e) { return send(res, 400, { error: 'invalid JSON' }); }
         delete payload.id; // 不允许改 id
+        const before = JSON.parse(JSON.stringify(b));
         Object.assign(b, payload, { updatedAt: new Date().toISOString() });
+        audit(b, 'admin', diffKeys(before, b));
         await saveDb();
         return send(res, 200, withMeta(req, b));
       }
@@ -471,6 +585,7 @@ const server = http.createServer(async (req, res) => {
         updatedAt: now,
         identification: {}, manufacturer: {}, importer: {}, specifications: {},
         carbonFootprint: {}, recycledContent: {}, materialComposition: [], batteryData: {},
+        economicOperators: {}, authorizedRepresentative: {}, auditLog: [],
         dynamic: { stateOfHealthPct: null, stateOfChargePct: null, cycleCount: null, status: '', lastStatusUpdate: '', events: [] },
         svhc: [], packaging: {}, repairability: {}, endOfLife: {}, gallery: [], files: [], declarations: {}
       }, payload, { id: newId() });

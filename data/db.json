@@ -4,7 +4,7 @@
       "id": "smart-battery-001",
       "gtin": "09521234567899",
       "createdAt": "2026-12-09T10:00:00.000Z",
-      "updatedAt": "2026-12-09T10:00:00.000Z",
+      "updatedAt": "2026-12-09T13:07:29.695Z",
       "identification": {
         "productName": "智能电池组 Smart Battery Pack",
         "industry": "电池 Battery",
@@ -13,6 +13,9 @@
         "capacityKWh": 75,
         "model": "SBP-75",
         "serialNumber": "SN20261209001",
+        "batchNumber": "LOT20261201",
+        "factoryLocation": "中国广东省东莞市（示例）Dongguan, Guangdong, China (Demo)",
+        "gln": "6901234567890（示例 GLN）",
         "manufactureDate": "2026-12-01"
       },
       "manufacturer": {
@@ -24,6 +27,14 @@
       "importer": {
         "name": "EU Importer GmbH（示例）",
         "address": "Berlin, Germany (Demo)",
+        "country": "DE"
+      },
+      "economicOperators": {
+        "producerRegistrationNo": "CN-EPR-000000（示例）"
+      },
+      "authorizedRepresentative": {
+        "name": "EU Authorised Representative GmbH（示例）",
+        "address": "Frankfurt, Germany (Demo)",
         "country": "DE"
       },
       "specifications": {
@@ -79,12 +90,17 @@
         "expectedLifetime": "10 年"
       },
       "dynamic": {
-        "stateOfHealthPct": 98,
+        "stateOfHealthPct": 97,
         "stateOfChargePct": 76,
-        "cycleCount": 128,
-        "status": "在用 In use",
-        "lastStatusUpdate": "2026-12-09",
+        "cycleCount": 129,
+        "status": "In use",
+        "lastStatusUpdate": "2026-12-09T13:07:29.695Z",
         "events": [
+          {
+            "date": "2026-12-09",
+            "type": "bms",
+            "description": "auto push test"
+          },
           {
             "type": "maintenance",
             "date": "2026-11-20",
@@ -118,8 +134,21 @@
       "files": [],
       "declarations": {
         "conformity": "符合欧盟电池法规 (EU) 2023/1542",
-        "dpp": "符合 ESPR 2024/1781 数字产品护照 (DPP) 要求"
-      }
+        "dpp": "符合 ESPR 2024/1781 数字产品护照 (DPP) 要求",
+        "euDoc": "https://example.com/eu-doc-sbp75.pdf（示例，替换为真实 DoC）"
+      },
+      "auditLog": [
+        {
+          "ts": "2026-12-09T13:07:29.695Z",
+          "source": "api",
+          "changed": [
+            "stateOfHealthPct=97",
+            "cycleCount=129",
+            "status=In use",
+            "event:bms"
+          ]
+        }
+      ]
     },
     {
       "id": "b97e9f1cde5",

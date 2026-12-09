@@ -79,13 +79,16 @@
         <img id="qrImg" alt="二维码">
         <div>
           <div class="linkbox" id="qrLink"></div>
+          <div class="linkbox" id="gs1Link" style="margin-top:6px"></div>
           <div class="actions" style="margin-top:10px">
             <button id="btnCopyLink" class="ghost sm">复制公开链接</button>
+            <button id="btnCopyGs1" class="ghost sm">复制 GS1 链接</button>
             <a id="btnDownload" class="ghost sm" style="display:inline-block;padding:5px 10px;font-size:13px;color:var(--ink);border:1px solid var(--line);border-radius:8px;text-decoration:none" download>下载二维码 PNG</a>
             <button id="btnOpen" class="ghost sm">打开档案预览</button>
           </div>
         </div>
       </div>
+      <div class="hint" style="margin-top:10px" id="apiHint"></div>
     </div>
   </div>
 </div>
@@ -104,6 +107,9 @@ var FORM = [
     ['identification.capacityKWh','容量 (kWh)','number'],
     ['identification.model','型号 / Model','text'],
     ['identification.serialNumber','序列号 / Serial number','text'],
+    ['identification.batchNumber','批次号 / Batch number（GS1 AI 10）','text'],
+    ['identification.factoryLocation','生产地 / Place of manufacture','text'],
+    ['identification.gln','全球位置码 / GLN','text'],
     ['identification.manufactureDate','生产日期 / Manufacture date','date']
   ]},
   { title:'制造商与进口商 Manufacturer & Importer', fields:[
@@ -114,6 +120,12 @@ var FORM = [
     ['importer.name','进口商名称','text'],
     ['importer.address','进口商地址','text'],
     ['importer.country','进口商国家代码（如 DE）','text']
+  ]},
+  { title:'经济运营主体 Economic Operators & EPR', fields:[
+    ['economicOperators.producerRegistrationNo','生产商注册号 / EPR registration no.','text'],
+    ['authorizedRepresentative.name','授权代表 / Authorised representative','text'],
+    ['authorizedRepresentative.address','授权代表地址 / Rep. address','text'],
+    ['authorizedRepresentative.country','授权代表国家代码 / Rep. country','text']
   ]},
   { title:'产品规格 Specifications', fields:[
     ['specifications.chemistry','化学体系 / Chemistry','text'],
@@ -154,7 +166,8 @@ var FORM = [
   ]},
   { title:'合规声明 Declarations', fields:[
     ['declarations.conformity','符合性（如 EU 2023/1542）','text'],
-    ['declarations.dpp','DPP 声明（如 ESPR 2024/1781）','text']
+    ['declarations.dpp','DPP 声明（如 ESPR 2024/1781）','text'],
+    ['declarations.euDoc','欧盟符合性声明链接 / EU DoC URL','text']
   ]},
   { title:'列表类字段（JSON 数组，逗号分隔对象）', fields:[
     ['materialComposition','材料组成 [{"material":"锂","weightG":1800,"pct":1}]','json'],
@@ -328,10 +341,13 @@ function renderQr(b){
   document.getElementById('qrCard').style.display='block';
   document.getElementById('qrImg').src = b.qrPng;
   document.getElementById('qrLink').textContent = b.publicUrl;
+  document.getElementById('gs1Link').textContent = b.gs1DigitalLink ? ('GS1 Digital Link：' + b.gs1DigitalLink) : '';
   document.getElementById('btnDownload').href = b.qrPng;
   document.getElementById('btnDownload').setAttribute('download', (b.gtin||'qrcode')+'.png');
   document.getElementById('btnOpen').onclick = function(){ window.open(b.publicUrl,'_blank'); };
   document.getElementById('btnCopyLink').onclick = function(){ copyText(b.publicUrl); };
+  document.getElementById('btnCopyGs1').onclick = function(){ copyText(b.gs1DigitalLink || b.publicUrl); };
+  document.getElementById('apiHint').innerHTML = '动态更新 API：<span class="mono">POST /api/batteries/'+esc(b.id)+'/dynamic</span>（可选鉴权 UPDATE_TOKEN，字段 stateOfHealthPct / stateOfChargePct / cycleCount / status / event）';
 }
 
 async function save(){
